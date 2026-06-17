@@ -1,5 +1,3 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
-
 # dependencies
 node_modules/
 
@@ -22,13 +20,19 @@ expo-env.d.ts
 .metro-health-check*
 
 # debug
+*.log
 npm-debug.*
 yarn-debug.*
 yarn-error.*
 
 # macOS
 .DS_Store
+Thumbs.db
 *.pem
+
+# Editors
+.idea/
+.vscode/
 
 # local env files
 .env*.local
@@ -46,5 +50,6 @@ example
 /conformia-api/target/
 /conformia-api/storage/
 /conformia-api/storage-demo/
+/conformia-api/data/
 /conformia-api/api-run.log
 /conformia-api/api-run.err.log

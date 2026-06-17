@@ -17,6 +17,7 @@ import java.util.List;
 public class RequisitoDocumentoService {
 
     private final RequisitoDocumentoRepository repository;
+    private final NotificacaoFuncionarioService notificacaoService;
 
     @Transactional(readOnly = true)
     public List<RequisitoDocumentoResponse> listar() {
@@ -42,13 +43,17 @@ public class RequisitoDocumentoService {
                     request.tipo().name(),
                     limpar(request.descricao())
             );
-            return toResponse(buscar(inativoId.get()));
+            RequisitoDocumentoResponse response = toResponse(buscar(inativoId.get()));
+            notificarNovoDocumento(response);
+            return response;
         }
-        return toResponse(repository.save(RequisitoDocumento.builder()
+        RequisitoDocumentoResponse response = toResponse(repository.save(RequisitoDocumento.builder()
                 .titulo(titulo)
                 .tipo(request.tipo())
                 .descricao(limpar(request.descricao()))
                 .build()));
+        notificarNovoDocumento(response);
+        return response;
     }
 
     @Transactional
@@ -87,5 +92,13 @@ public class RequisitoDocumentoService {
 
     private String limpar(String valor) {
         return valor == null || valor.isBlank() ? null : valor.trim();
+    }
+
+    private void notificarNovoDocumento(RequisitoDocumentoResponse requisito) {
+        notificacaoService.registrarParaColaboradoresAtivos(
+                "Novo documento solicitado",
+                "O RH solicitou o envio de " + requisito.titulo() + ".",
+                "arquivos"
+        );
     }
 }

@@ -36,7 +36,7 @@ import {
 } from 'lucide-react-native';
 
 import { api } from '@/api/client';
-import { logout } from '@/api/auth';
+import { getTrocaSenhaObrigatoria, limparTrocaSenhaObrigatoria, logout } from '@/api/auth';
 import {
   ApiError,
   AtestadoResponse,
@@ -57,6 +57,7 @@ import {
   FormacaoAcademicaResponse,
   HistoricoAlteracaoFuncionarioResponse,
   HoleriteResponse,
+  NotificacaoFuncionarioResponse,
   OrganogramaNode,
   Perfil,
   RequisitoDocumentoResponse,
@@ -148,6 +149,7 @@ export default function HomeScreen() {
   const [aba, setAba] = useState<Aba>('inicio');
   const [me, setMe] = useState<FuncionarioResponse | null>(null);
   const [funcionarios, setFuncionarios] = useState<FuncionarioResponse[]>([]);
+  const [funcionariosDesligados, setFuncionariosDesligados] = useState<FuncionarioResponse[]>([]);
   const [organograma, setOrganograma] = useState<OrganogramaNode[]>([]);
   const [departamentos, setDepartamentos] = useState<DepartamentoResponse[]>([]);
   const [cargos, setCargos] = useState<CargoResponse[]>([]);
@@ -177,11 +179,13 @@ export default function HomeScreen() {
   const [muralDocumentos, setMuralDocumentos] = useState<DocumentoResponse[]>([]);
   const [muralHolerites, setMuralHolerites] = useState<HoleriteResponse[]>([]);
   const [muralBeneficios, setMuralBeneficios] = useState<BeneficioResponse[]>([]);
+  const [notificacoesSistema, setNotificacoesSistema] = useState<NotificacaoFuncionarioResponse[]>([]);
   const [notificacoesLidas, setNotificacoesLidas] = useState<string[]>([]);
   const [avaliacoesVisualizadas, setAvaliacoesVisualizadas] = useState<number[]>([]);
 
   const [carregando, setCarregando] = useState(true);
   const [atualizando, setAtualizando] = useState(false);
+  const [trocaSenhaObrigatoria, setTrocaSenhaObrigatoria] = useState(false);
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const funcionarioSelecionadoIdRef = useRef<number | null>(null);
@@ -189,15 +193,23 @@ export default function HomeScreen() {
   const isAdmin = me?.perfil === 'ADMIN';
   const isGestor = me?.perfil === 'GESTOR';
   const alvoId = funcionarioSelecionadoId ?? me?.id ?? null;
+  const funcionariosConsulta = useMemo(() => {
+    const mapa = new Map<number, FuncionarioResponse>();
+    [...funcionarios, ...funcionariosDesligados].forEach((funcionario) => {
+      mapa.set(funcionario.id, funcionario);
+    });
+    return Array.from(mapa.values());
+  }, [funcionarios, funcionariosDesligados]);
   const alvo = useMemo(
-    () => funcionarios.find((f) => f.id === alvoId) ?? me,
-    [alvoId, funcionarios, me],
+    () => funcionariosConsulta.find((f) => f.id === alvoId) ?? me,
+    [alvoId, funcionariosConsulta, me],
   );
   const colaboradorAlvo = useMemo(
-    () => funcionarios.find((funcionario) => funcionario.id === alvoId)
+    () => funcionariosConsulta.find((funcionario) => funcionario.id === alvoId)
       ?? (isAdmin ? me : null),
-    [alvoId, funcionarios, isAdmin, me],
+    [alvoId, funcionariosConsulta, isAdmin, me],
   );
+  const colaboradorAlvoDesligado = colaboradorAlvo?.statusAdmissao === 'DESLIGADO';
 
   const carregarDadosAlvo = useCallback(
     async (id: number, meuId: number, perfil: Perfil) => {
@@ -284,15 +296,18 @@ export default function HomeScreen() {
     try {
       const { data: meusDados } = await api.get<FuncionarioResponse>('/api/funcionarios/me');
       setMe(meusDados);
+      setTrocaSenhaObrigatoria(await getTrocaSenhaObrigatoria());
 
       const [
         lista,
+        desligados,
         fila,
         arvore,
         docsMural,
         holsMural,
         demonstrativosMural,
         bensMural,
+        notificacoesDoSistema,
         meusConsentimentos,
         termoAtual,
         lidas,
@@ -307,6 +322,9 @@ export default function HomeScreen() {
         saldosPonto,
       ] = await Promise.all([
         buscarLista<FuncionarioResponse>('/api/funcionarios'),
+        meusDados.perfil === 'ADMIN'
+          ? buscarLista<FuncionarioResponse>('/api/funcionarios/desligados')
+          : Promise.resolve([]),
         meusDados.perfil === 'ADMIN'
           ? buscarLista<FuncionarioResponse>('/api/funcionarios/pendentes')
           : Promise.resolve([]),
@@ -323,6 +341,9 @@ export default function HomeScreen() {
         meusDados.perfil === 'ADMIN'
           ? Promise.resolve([])
           : buscarLista<BeneficioResponse>('/api/funcionarios/me/beneficios'),
+        meusDados.perfil === 'ADMIN'
+          ? Promise.resolve([])
+          : buscarLista<NotificacaoFuncionarioResponse>('/api/funcionarios/me/notificacoes'),
         meusDados.perfil === 'ADMIN'
           ? Promise.resolve([])
           : buscarLista<ConsentimentoResponse>('/api/funcionarios/me/consentimento'),
@@ -350,6 +371,7 @@ export default function HomeScreen() {
       ]);
 
       setFuncionarios(lista.length ? lista : [meusDados]);
+      setFuncionariosDesligados(desligados);
       setOrganograma(arvore);
       setDepartamentos(departamentosAtivos.filter((item) => item.ativo));
       setCargos(cargosAtivos.filter((item) => item.ativo));
@@ -361,6 +383,7 @@ export default function HomeScreen() {
       setDemonstrativosGerais(demonstrativosMural);
       setDemonstrativosHolerite(demonstrativosMural);
       setMuralBeneficios(bensMural);
+      setNotificacoesSistema(notificacoesDoSistema);
       setConsentimentos(meusConsentimentos);
       setTermoLgpd(termoAtual);
       setNotificacoesLidas(lidas);
@@ -401,6 +424,7 @@ export default function HomeScreen() {
     setFuncionarioSelecionadoId(id);
     setAtualizando(true);
     setMensagem(null);
+    setErro(null);
     try {
       await carregarDadosAlvo(id, me.id, me.perfil);
     } catch (e) {
@@ -585,8 +609,8 @@ export default function HomeScreen() {
     setMensagem('Informações profissionais atualizadas.');
   }
 
-  async function desligarColaborador(id: number) {
-    await api.post(`/api/funcionarios/${id}/desligar`);
+  async function desligarColaborador(id: number, motivo: string) {
+    await api.post(`/api/funcionarios/${id}/desligar`, { motivo });
     setFuncionarioSelecionadoId(null);
     await carregar();
     setMensagem('Colaborador desligado.');
@@ -600,6 +624,12 @@ export default function HomeScreen() {
   async function sair() {
     await logout();
     router.replace('/');
+  }
+
+  async function senhaTemporariaAlterada(texto: string) {
+    await limparTrocaSenhaObrigatoria();
+    setTrocaSenhaObrigatoria(false);
+    setMensagem(texto);
   }
 
   async function abrirNotificacao(notificacao: NotificacaoMural) {
@@ -736,6 +766,7 @@ export default function HomeScreen() {
               documentos={muralDocumentos}
               holerites={muralHolerites}
               beneficios={muralBeneficios}
+              notificacoesSistema={notificacoesSistema}
               consentimentos={consentimentos}
               termoLgpd={termoLgpd}
               notificacoesLidas={notificacoesLidas}
@@ -772,6 +803,26 @@ export default function HomeScreen() {
                 </Pressable>
               ))}
             </View>
+
+            {me?.statusAdmissao === 'PRE_ADMISSAO' ? (
+              <View style={styles.preAdmissaoCard}>
+                <Text style={styles.preAdmissaoTexto}>
+                  Para submeter a pré-admissão, os dados bancários e todos os documentos obrigatórios
+                  também precisam estar preenchidos e enviados. A aprovação dos documentos será feita pelo RH.
+                </Text>
+                <Pressable
+                  style={({ pressed }) => [styles.preAdmissaoBotao, pressed && styles.pressed]}
+                  onPress={submeterAdmissao}
+                  disabled={atualizando}
+                  accessibilityRole="button"
+                  accessibilityLabel="Submeter pré-admissão"
+                >
+                  <Text style={styles.preAdmissaoBotaoTexto}>
+                    {atualizando ? 'Enviando...' : 'Submeter pré-admissão'}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             <Inicio
               me={me}
@@ -814,7 +865,6 @@ export default function HomeScreen() {
               <PessoalSection
                 me={me}
                 onAtualizado={dadosPessoaisAtualizados}
-                onSubmeter={submeterAdmissao}
               />
             ) : null}
             <DadosBancariosSection />
@@ -919,6 +969,7 @@ export default function HomeScreen() {
         {aba === 'colaboradores' && (isAdmin || isGestor) ? (
           <ColaboradoresSection
             funcionarios={funcionarios}
+            funcionariosDesligados={funcionariosDesligados}
             departamentos={departamentos}
             cargos={cargos}
             selecionadoId={colaboradorAlvo?.id ?? null}
@@ -933,7 +984,7 @@ export default function HomeScreen() {
             conteudo={{
               dados: (
                 <View style={styles.stack}>
-                  {isAdmin && colaboradorAlvo ? (
+                  {isAdmin && colaboradorAlvo && !colaboradorAlvoDesligado ? (
                     <GestaoColaboradorActions
                       funcionario={colaboradorAlvo}
                       funcionarios={funcionarios}
@@ -966,7 +1017,7 @@ export default function HomeScreen() {
                   meuId={me?.id ?? null}
                   documentos={documentos}
                   requisitos={requisitosDocumentos}
-                  podeEditar={isAdmin}
+                  podeEditar={isAdmin && !colaboradorAlvoDesligado}
                   isAdmin
                   onAtualizar={async () => {
                     if (me && alvoId) {
@@ -985,7 +1036,7 @@ export default function HomeScreen() {
                   </Section>
                   <HoleritesSection
                     demonstrativos={demonstrativosHolerite}
-                    funcionarios={funcionarios}
+                    funcionarios={funcionariosConsulta}
                     funcionarioId={alvoId}
                     isAdmin={isAdmin}
                     modoGeral={false}
@@ -1049,6 +1100,12 @@ export default function HomeScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <TrocaSenhaObrigatoriaModal
+        visible={trocaSenhaObrigatoria}
+        onConcluida={senhaTemporariaAlterada}
+        onSair={sair}
+      />
     </SafeAreaView>
   );
 }
@@ -1139,6 +1196,7 @@ function montarNotificacoes(
   documentos: DocumentoResponse[],
   holerites: HoleriteResponse[],
   beneficios: BeneficioResponse[],
+  notificacoesSistema: NotificacaoFuncionarioResponse[],
   consentimentos: ConsentimentoResponse[],
   termoLgpd: TermoLgpdResponse | null,
   solicitacoesRh: SolicitacaoRh[],
@@ -1177,6 +1235,13 @@ function montarNotificacoes(
       criadoEm: beneficio.criadoEm,
       aba: 'rh' as const,
     })),
+    ...notificacoesSistema.map((notificacao) => ({
+      id: `sistema-${notificacao.id}`,
+      titulo: notificacao.titulo,
+      descricao: notificacao.descricao,
+      criadoEm: notificacao.criadoEm,
+      aba: normalizarAbaNotificacao(notificacao.aba),
+    })),
     ...solicitacoesRh.map((solicitacao) => ({
       id: solicitacao.id,
       titulo: solicitacao.titulo,
@@ -1191,6 +1256,10 @@ function montarNotificacoes(
   return notificacoes.sort(
     (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime(),
   );
+}
+
+function normalizarAbaNotificacao(aba: string): Aba {
+  return tabs.some((tab) => tab.id === aba) ? (aba as Aba) : 'inicio';
 }
 
 async function carregarSolicitacoesRh(
@@ -1318,6 +1387,7 @@ function Mural({
   documentos,
   holerites,
   beneficios,
+  notificacoesSistema,
   consentimentos,
   termoLgpd,
   notificacoesLidas,
@@ -1328,6 +1398,7 @@ function Mural({
   documentos: DocumentoResponse[];
   holerites: HoleriteResponse[];
   beneficios: BeneficioResponse[];
+  notificacoesSistema: NotificacaoFuncionarioResponse[];
   consentimentos: ConsentimentoResponse[];
   termoLgpd: TermoLgpdResponse | null;
   notificacoesLidas: string[];
@@ -1336,11 +1407,12 @@ function Mural({
   isAdmin: boolean;
 }) {
   const notificacoes = (isAdmin
-    ? montarNotificacoes([], [], [], [], null, solicitacoesRh)
+    ? montarNotificacoes([], [], [], [], [], null, solicitacoesRh)
     : montarNotificacoes(
     documentos,
     holerites,
     beneficios,
+    notificacoesSistema,
     consentimentos,
     termoLgpd,
     solicitacoesRh,
@@ -1624,11 +1696,93 @@ function SenhaSection({ onSucesso }: { onSucesso: (texto: string) => void }) {
   );
 }
 
+function TrocaSenhaObrigatoriaModal({
+  visible,
+  onConcluida,
+  onSair,
+}: {
+  visible: boolean;
+  onConcluida: (texto: string) => void;
+  onSair: () => void;
+}) {
+  const [nova, setNova] = useState('');
+  const [confirmacao, setConfirmacao] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [erroSenha, setErroSenha] = useState<string | null>(null);
+
+  async function salvar() {
+    if (nova.length < 6) {
+      setErroSenha('A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (nova !== confirmacao) {
+      setErroSenha('As senhas informadas não conferem.');
+      return;
+    }
+
+    setSalvando(true);
+    setErroSenha(null);
+    try {
+      await api.put('/api/funcionarios/me/senha-temporaria', { novaSenha: nova });
+      setNova('');
+      setConfirmacao('');
+      onConcluida('Senha atualizada. Use sua nova senha nos próximos acessos.');
+    } catch (e) {
+      setErroSenha(mensagemErro(e, 'Não foi possível atualizar a senha.'));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => null}>
+      <View style={senhaStyles.overlay}>
+        <View style={senhaStyles.modal}>
+          <Text style={senhaStyles.kicker}>PRIMEIRO ACESSO</Text>
+          <Text style={senhaStyles.title}>Crie uma nova senha</Text>
+          <Text style={senhaStyles.description}>
+            Sua conta foi criada com uma senha temporária. Para continuar usando a plataforma,
+            defina uma senha própria e segura.
+          </Text>
+          {erroSenha ? <Text style={senhaStyles.error}>{erroSenha}</Text> : null}
+          <TextInput
+            style={senhaStyles.input}
+            value={nova}
+            onChangeText={setNova}
+            secureTextEntry
+            placeholder="Nova senha"
+            placeholderTextColor="#94A3B8"
+          />
+          <TextInput
+            style={senhaStyles.input}
+            value={confirmacao}
+            onChangeText={setConfirmacao}
+            secureTextEntry
+            placeholder="Confirmar nova senha"
+            placeholderTextColor="#94A3B8"
+            onSubmitEditing={salvar}
+          />
+          <View style={senhaStyles.actions}>
+            <ActionButton label="Sair" onPress={onSair} tone="ghost" />
+            <ActionButton
+              label={salvando ? 'Salvando...' : 'Salvar senha'}
+              onPress={salvar}
+              tone="primary"
+            />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 const senhaStyles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.58)', alignItems: 'center', justifyContent: 'center', padding: 20 },
-  modal: { width: '100%', maxWidth: 480, backgroundColor: '#FFF', borderRadius: 12, padding: 16, gap: 12 },
+  modal: { width: '100%', maxWidth: 480, backgroundColor: '#FFF', borderRadius: 24, padding: 20, gap: 12 },
+  kicker: { color: '#2563EB', fontSize: responsiveFontSize(11), fontWeight: '900', letterSpacing: 1.2 },
   title: { color: '#0F172A', fontSize: responsiveFontSize(18), fontWeight: '900' },
-  input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 16, padding: 11, color: '#0F172A' },
+  description: { color: '#64748B', fontSize: responsiveFontSize(13), lineHeight: responsiveLineHeight(19) },
+  input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 16, padding: 11, color: '#0F172A', fontSize: responsiveFontSize(14) },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   error: { color: '#BE123C', backgroundColor: '#FFF1F2', borderRadius: 16, padding: 10, fontSize: responsiveFontSize(12) },
 });
@@ -2140,6 +2294,35 @@ const styles = StyleSheet.create({
   tabsWeb: {
     gap: 14,
     alignItems: 'stretch',
+  },
+  preAdmissaoCard: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderLeftWidth: 5,
+    borderLeftColor: '#2563EB',
+    padding: 14,
+    gap: 12,
+  },
+  preAdmissaoTexto: {
+    color: '#475569',
+    fontSize: responsiveFontSize(13),
+    lineHeight: responsiveLineHeight(19),
+    fontWeight: '700',
+  },
+  preAdmissaoBotao: {
+    alignSelf: 'flex-start',
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    alignItems: 'center',
+    backgroundColor: '#334155',
+  },
+  preAdmissaoBotaoTexto: {
+    color: '#FFFFFF',
+    fontSize: responsiveFontSize(13),
+    fontWeight: '800',
   },
   tab: {
     flexGrow: 1,

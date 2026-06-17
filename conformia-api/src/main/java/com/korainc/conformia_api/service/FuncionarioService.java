@@ -19,6 +19,7 @@ import com.korainc.conformia_api.exception.BusinessException;
 import com.korainc.conformia_api.exception.ResourceNotFoundException;
 import com.korainc.conformia_api.mapper.FuncionarioMapper;
 import com.korainc.conformia_api.repository.CargoRepository;
+import com.korainc.conformia_api.repository.DadosBancariosRepository;
 import com.korainc.conformia_api.repository.DepartamentoRepository;
 import com.korainc.conformia_api.repository.DocumentoRepository;
 import com.korainc.conformia_api.repository.FuncionarioRepository;
@@ -32,6 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -51,6 +53,7 @@ public class FuncionarioService {
     private final DocumentoRepository documentoRepository;
     private final HistoricoAlteracaoFuncionarioRepository historicoRepository;
     private final RequisitoDocumentoRepository requisitoDocumentoRepository;
+    private final DadosBancariosRepository dadosBancariosRepository;
 
     @Transactional
     public FuncionarioResponse cadastrarPreAdmissao(FuncionarioPreAdmissaoRequest request) {
@@ -74,6 +77,7 @@ public class FuncionarioService {
                 .cpf(request.cpf())
                 .email(request.email())
                 .senhaHash(passwordEncoder.encode(request.senha()))
+                .senhaTemporaria(true)
                 .perfil(perfil)
                 .statusAdmissao(StatusAdmissao.PRE_ADMISSAO)
                 .departamento(departamento)
@@ -137,6 +141,20 @@ public class FuncionarioService {
                 .stream().map(mapper::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<FuncionarioResponse> listarDesligados() {
+        return repository.findDesligados().stream()
+                .map(mapper::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public FuncionarioResponse buscarDesligadoPorId(Long id) {
+        return mapper.toResponse(repository.findDesligadoById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Colaborador desligado não encontrado: id " + id)));
+    }
+
     @Transactional
     public FuncionarioResponse atualizarDadosPessoais(
             Long id,
@@ -185,7 +203,7 @@ public class FuncionarioService {
 
     @Transactional(readOnly = true)
     public List<HistoricoAlteracaoFuncionarioResponse> listarHistorico(Long funcionarioId) {
-        buscarEntidade(funcionarioId);
+        buscarEntidadeIncluindoInativos(funcionarioId);
         return historicoRepository.findByFuncionarioIdOrderByAlteradoEmDesc(funcionarioId).stream()
                 .map(item -> new HistoricoAlteracaoFuncionarioResponse(
                         item.getId(),
@@ -212,6 +230,10 @@ public class FuncionarioService {
                 || funcionario.getDataNascimento() == null) {
             throw new BusinessException("Preencha telefone e data de nascimento antes de submeter a pré-admissão.");
         }
+        if (!dadosBancariosRepository.existsByFuncionarioId(funcionario.getId())) {
+            throw new BusinessException("Preencha os dados bancários antes de submeter a pré-admissão.");
+        }
+        validarDocumentosEnviados(funcionario.getId());
 
         funcionario.setStatusAdmissao(StatusAdmissao.AGUARDANDO_APROVACAO);
         return mapper.toResponse(repository.save(funcionario));
@@ -242,6 +264,19 @@ public class FuncionarioService {
         if (!faltantes.isEmpty()) {
             throw new BusinessException(
                     "Documentos obrigatórios ainda não aprovados: "
+                            + String.join(", ", faltantes) + ".");
+        }
+    }
+
+    private void validarDocumentosEnviados(Long funcionarioId) {
+        var faltantes = requisitoDocumentoRepository.findAll().stream()
+                .filter(requisito -> !documentoRepository
+                        .existsByFuncionarioIdAndRequisitoId(funcionarioId, requisito.getId()))
+                .map(requisito -> requisito.getTitulo())
+                .toList();
+        if (!faltantes.isEmpty()) {
+            throw new BusinessException(
+                    "Documentos obrigatórios ainda não enviados: "
                             + String.join(", ", faltantes) + ".");
         }
     }
@@ -310,7 +345,7 @@ public class FuncionarioService {
     }
 
     @Transactional
-    public void desligar(Long id, Long responsavelId, String responsavelNome) {
+    public void desligar(Long id, String motivo, Long responsavelId, String responsavelNome) {
         if (id.equals(responsavelId)) {
             throw new BusinessException("Não é permitido desligar o próprio usuário.");
         }
@@ -327,7 +362,19 @@ public class FuncionarioService {
                 .valorAnterior(valor(funcionario.getStatusAdmissao()))
                 .valorNovo(valor(StatusAdmissao.DESLIGADO))
                 .build());
+        historicoRepository.save(HistoricoAlteracaoFuncionario.builder()
+                .funcionario(funcionario)
+                .alteradoPorId(responsavelId)
+                .alteradoPorNome(responsavelNome)
+                .campo("Motivo do desligamento")
+                .valorAnterior(null)
+                .valorNovo(motivo.trim())
+                .build());
         funcionario.setStatusAdmissao(StatusAdmissao.DESLIGADO);
+        funcionario.setDataDesligamento(OffsetDateTime.now());
+        funcionario.setMotivoDesligamento(motivo.trim());
+        funcionario.setDesligadoPorId(responsavelId);
+        funcionario.setDesligadoPorNome(responsavelNome);
         funcionario.setAtivo(false);
         repository.save(funcionario);
     }
@@ -339,6 +386,7 @@ public class FuncionarioService {
             throw new BusinessException("A senha atual esta incorreta.");
         }
         funcionario.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
+        funcionario.setSenhaTemporaria(false);
         repository.save(funcionario);
     }
 
@@ -346,11 +394,28 @@ public class FuncionarioService {
     public void redefinirSenha(Long id, RedefinicaoSenhaRequest request) {
         Funcionario funcionario = buscarEntidade(id);
         funcionario.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
+        funcionario.setSenhaTemporaria(true);
+        repository.save(funcionario);
+    }
+
+    @Transactional
+    public void trocarSenhaTemporaria(Long id, RedefinicaoSenhaRequest request) {
+        Funcionario funcionario = buscarEntidade(id);
+        if (!funcionario.isSenhaTemporaria()) {
+            throw new BusinessException("Não existe troca de senha pendente para este usuário.");
+        }
+        funcionario.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
+        funcionario.setSenhaTemporaria(false);
         repository.save(funcionario);
     }
 
     private Funcionario buscarEntidade(Long id) {
         return repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Funcionário não encontrado: id " + id));
+    }
+
+    private Funcionario buscarEntidadeIncluindoInativos(Long id) {
+        return repository.findByIdIncluindoInativos(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Funcionário não encontrado: id " + id));
     }
 
@@ -398,10 +463,15 @@ public class FuncionarioService {
             throw new BusinessException(
                     "Departamento, cargo e líder direto são obrigatórios.");
         }
-        if (gestor.getDepartamento() == null
-                || !Objects.equals(gestor.getDepartamento().getId(), departamento.getId())) {
+        if (!isCeo(gestor)
+                && (gestor.getDepartamento() == null
+                || !Objects.equals(gestor.getDepartamento().getId(), departamento.getId()))) {
             throw new BusinessException(
                     "O líder direto deve pertencer ao mesmo departamento do colaborador.");
+        }
+
+        if (isCeo(gestor)) {
+            return;
         }
 
         Funcionario superior = cargo.getLiderDireto();
@@ -502,5 +572,11 @@ public class FuncionarioService {
             return resolverGestor(id);
         }
         return cargo != null ? cargo.getLiderDireto() : null;
+    }
+
+    private boolean isCeo(Funcionario funcionario) {
+        return funcionario != null
+                && funcionario.getCargo() != null
+                && "ceo".equalsIgnoreCase(funcionario.getCargo().getNome().trim());
     }
 }

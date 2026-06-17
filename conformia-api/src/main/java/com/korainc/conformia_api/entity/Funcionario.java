@@ -24,6 +24,7 @@ import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -53,6 +54,18 @@ public class Funcionario extends BaseEntity {
 
     @Column(name = "data_admissao")
     private LocalDate dataAdmissao;
+
+    @Column(name = "data_desligamento")
+    private OffsetDateTime dataDesligamento;
+
+    @Column(name = "motivo_desligamento", length = 255)
+    private String motivoDesligamento;
+
+    @Column(name = "desligado_por_id")
+    private Long desligadoPorId;
+
+    @Column(name = "desligado_por_nome", length = 180)
+    private String desligadoPorNome;
 
     @lombok.Builder.Default
     @ElementCollection(fetch = FetchType.LAZY)
@@ -102,6 +115,10 @@ public class Funcionario extends BaseEntity {
 
     @Column(name = "senha_hash", nullable = false, length = 100)
     private String senhaHash;
+
+    @lombok.Builder.Default
+    @Column(name = "senha_temporaria", nullable = false)
+    private boolean senhaTemporaria = false;
 
     @lombok.Builder.Default
     @Enumerated(EnumType.STRING)

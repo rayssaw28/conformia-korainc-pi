@@ -65,6 +65,7 @@ const SECOES: { id: SecaoColaborador; label: string }[] = [
 
 export function ColaboradoresSection({
   funcionarios,
+  funcionariosDesligados = [],
   departamentos,
   cargos,
   selecionadoId,
@@ -77,11 +78,12 @@ export function ColaboradoresSection({
   secoesDisponiveis,
 }: {
   funcionarios: FuncionarioResponse[];
+  funcionariosDesligados?: FuncionarioResponse[];
   departamentos: DepartamentoResponse[];
   cargos: CargoResponse[];
   selecionadoId: number | null;
   secao: SecaoColaborador;
-  onSelecionar: (id: number) => void;
+  onSelecionar: (id: number) => void | Promise<void>;
   onSecaoChange: (secao: SecaoColaborador) => void;
   onCadastrar: (dados: NovoColaborador) => Promise<void>;
   conteudo: Record<SecaoColaborador, ReactNode>;
@@ -93,6 +95,8 @@ export function ColaboradoresSection({
   const [pesquisa, setPesquisa] = useState('');
   const [departamento, setDepartamento] = useState('');
   const [cadastroAberto, setCadastroAberto] = useState(false);
+  const [modoLista, setModoLista] = useState<'ativos' | 'desligados'>('ativos');
+  const [desligadoSelecionadoId, setDesligadoSelecionadoId] = useState<number | null>(null);
   const [form, setForm] = useState<Formulario>(FORMULARIO_VAZIO);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -107,35 +111,45 @@ export function ColaboradoresSection({
   const lideresDisponiveis = useMemo(() => {
     if (!form.departamentoId || !form.cargoId) return [];
     const cargo = cargos.find((item) => String(item.id) === form.cargoId);
-    if (!cargo?.liderDiretoId) return [];
+    const ceo = funcionarios.find(isCeo);
+    if (!cargo?.liderDiretoId) return ceo ? [ceo] : [];
 
     const elegiveis: FuncionarioResponse[] = [];
     const visitados = new Set<number>();
     let atual = mapa.get(cargo.liderDiretoId);
     while (atual && !visitados.has(atual.id)) {
       visitados.add(atual.id);
-      if (String(atual.departamentoId) === form.departamentoId) {
+      if (String(atual.departamentoId) === form.departamentoId || isCeo(atual)) {
         elegiveis.push(atual);
       }
       atual = atual.gestorId ? mapa.get(atual.gestorId) : undefined;
     }
+    if (ceo && !elegiveis.some((item) => item.id === ceo.id)) {
+      elegiveis.push(ceo);
+    }
     return elegiveis;
-  }, [cargos, form.cargoId, form.departamentoId, mapa]);
+  }, [cargos, form.cargoId, form.departamentoId, funcionarios, mapa]);
   const secaoAtiva = secoesDisponiveis.includes(secao)
     ? secao
     : secoesDisponiveis[0];
+  const exibindoDesligados = modoLista === 'desligados';
+  const listaAtual = exibindoDesligados ? funcionariosDesligados : funcionarios;
+  const desligadoSelecionado = funcionariosDesligados.find(
+    (item) => item.id === desligadoSelecionadoId,
+  ) ?? null;
+  const temDetalhe = exibindoDesligados ? Boolean(desligadoSelecionado) : Boolean(selecionadoId);
 
   const departamentosVisiveis = useMemo(
     () => Array.from(new Set(
-      funcionarios
+      listaAtual
         .map((item) => item.departamentoNome)
         .filter((nome): nome is string => Boolean(nome)),
     )).sort((a, b) => a.localeCompare(b, 'pt-BR')),
-    [funcionarios],
+    [listaAtual],
   );
   const filtrados = useMemo(() => {
     const termo = pesquisa.trim().toLocaleLowerCase('pt-BR');
-    return funcionarios
+    return listaAtual
       .filter((item) => !departamento || item.departamentoNome === departamento)
       .filter((item) => {
         if (!termo) return true;
@@ -147,10 +161,15 @@ export function ColaboradoresSection({
         ].some((valor) => valor?.toLocaleLowerCase('pt-BR').includes(termo));
       })
       .sort((a, b) => {
+        if (exibindoDesligados) {
+          const dataA = a.dataDesligamento ? new Date(a.dataDesligamento).getTime() : 0;
+          const dataB = b.dataDesligamento ? new Date(b.dataDesligamento).getTime() : 0;
+          return (dataB - dataA) || a.nome.localeCompare(b.nome, 'pt-BR');
+        }
         const nivel = profundidadeHierarquia(a, mapa) - profundidadeHierarquia(b, mapa);
         return nivel || a.nome.localeCompare(b.nome, 'pt-BR');
       });
-  }, [departamento, funcionarios, mapa, pesquisa]);
+  }, [departamento, exibindoDesligados, listaAtual, mapa, pesquisa]);
 
   async function cadastrar() {
     const cpf = form.cpf.replace(/\D/g, '');
@@ -190,8 +209,8 @@ export function ColaboradoresSection({
   }
 
   return (
-    <View style={[styles.container, desktopWeb && Boolean(selecionadoId) && styles.containerWeb]}>
-      <View style={[styles.section, desktopWeb && Boolean(selecionadoId) && styles.directoryWeb]}>
+    <View style={[styles.container, desktopWeb && temDetalhe && styles.containerWeb]}>
+      <View style={[styles.section, desktopWeb && temDetalhe && styles.directoryWeb]}>
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text style={styles.title}>Colaboradores</Text>
@@ -207,6 +226,40 @@ export function ColaboradoresSection({
             </Pressable>
           ) : null}
         </View>
+
+        {podeCadastrar ? (
+          <View style={styles.modeTabs}>
+            <Pressable
+              style={[styles.modeTab, !exibindoDesligados && styles.modeTabActive]}
+              onPress={() => {
+                setModoLista('ativos');
+                setDepartamento('');
+                if (selecionadoId && !funcionarios.some((item) => item.id === selecionadoId) && funcionarios[0]) {
+                  void onSelecionar(funcionarios[0].id);
+                }
+              }}
+            >
+              <Text style={[styles.modeTabText, !exibindoDesligados && styles.modeTabTextActive]}>
+                Ativos
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.modeTab, exibindoDesligados && styles.modeTabActive]}
+              onPress={() => {
+                setModoLista('desligados');
+                setDepartamento('');
+                if (!desligadoSelecionadoId && funcionariosDesligados[0]) {
+                  setDesligadoSelecionadoId(funcionariosDesligados[0].id);
+                  void onSelecionar(funcionariosDesligados[0].id);
+                }
+              }}
+            >
+              <Text style={[styles.modeTabText, exibindoDesligados && styles.modeTabTextActive]}>
+                Desligados
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <SearchInput
           value={pesquisa}
@@ -225,15 +278,26 @@ export function ColaboradoresSection({
           />
         </View>
 
-        <Text style={styles.resultCount}>{filtrados.length} colaborador(es)</Text>
+        <Text style={styles.resultCount}>
+          {filtrados.length} {exibindoDesligados ? 'desligado(s)' : 'colaborador(es)'}
+        </Text>
         <View style={styles.employeeList}>
           {filtrados.map((funcionario) => {
-            const ativo = selecionadoId === funcionario.id;
+            const ativo = exibindoDesligados
+              ? desligadoSelecionadoId === funcionario.id
+              : selecionadoId === funcionario.id;
             return (
               <Pressable
                 key={funcionario.id}
                 style={[styles.employee, ativo && styles.employeeActive]}
-                onPress={() => onSelecionar(funcionario.id)}
+                onPress={() => {
+                  if (exibindoDesligados) {
+                    setDesligadoSelecionadoId(funcionario.id);
+                    void onSelecionar(funcionario.id);
+                    return;
+                  }
+                  void onSelecionar(funcionario.id);
+                }}
               >
                 <Avatar nome={funcionario.nome} ativo={ativo} />
                 <View style={styles.employeeText}>
@@ -249,16 +313,45 @@ export function ColaboradoresSection({
                     {funcionario.cargoNome ?? 'Cargo não informado'} · {funcionario.departamentoNome ?? 'Sem departamento'}
                   </Text>
                   <Text style={styles.employeeLeader}>
-                    Responde a: {funcionario.gestorNome ?? 'Ninguém'}
+                    {exibindoDesligados
+                      ? `Desligado em: ${formatarDataCurta(funcionario.dataDesligamento)}`
+                      : `Responde a: ${funcionario.gestorNome ?? 'Ninguém'}`}
                   </Text>
                 </View>
               </Pressable>
             );
           })}
+          {!filtrados.length ? (
+            <Text style={styles.empty}>
+              {exibindoDesligados
+                ? 'Nenhum colaborador desligado encontrado.'
+                : 'Nenhum colaborador encontrado.'}
+            </Text>
+          ) : null}
         </View>
       </View>
 
-      {selecionadoId ? (
+      {exibindoDesligados && desligadoSelecionado ? (
+        <View style={[styles.detailPane, desktopWeb && styles.detailPaneWeb]}>
+          <DesligadoDetalhes funcionario={desligadoSelecionado} />
+          <View style={styles.subtabs}>
+            {SECOES.filter((item) => secoesDisponiveis.includes(item.id)).map((item) => (
+              <Pressable
+                key={item.id}
+                style={[styles.subtab, secaoAtiva === item.id && styles.subtabActive]}
+                onPress={() => onSecaoChange(item.id)}
+              >
+                <Text style={[styles.subtabText, secaoAtiva === item.id && styles.subtabTextActive]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {secaoAtiva ? conteudo[secaoAtiva] : null}
+        </View>
+      ) : null}
+
+      {!exibindoDesligados && selecionadoId ? (
         <View style={[styles.detailPane, desktopWeb && styles.detailPaneWeb]}>
           <View style={styles.subtabs}>
             {SECOES.filter((item) => secoesDisponiveis.includes(item.id)).map((item) => (
@@ -377,6 +470,50 @@ export function ColaboradoresSection({
           </View>
         </View>
       </Modal>
+    </View>
+  );
+}
+
+function DesligadoDetalhes({ funcionario }: { funcionario: FuncionarioResponse }) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.header}>
+        <View style={styles.headerText}>
+          <Text style={styles.title}>{funcionario.nome}</Text>
+          <Text style={styles.subtitle}>Registro preservado em modo leitura</Text>
+        </View>
+        <Text style={[styles.employeeStatus, styles.employeeStatusDanger]}>
+          {rotuloStatus(funcionario.statusAdmissao)}
+        </Text>
+      </View>
+
+      <View style={styles.detailsGrid}>
+        <InfoDesligado label="Data do desligamento" value={formatarDataCurta(funcionario.dataDesligamento)} />
+        <InfoDesligado label="Motivo" value={funcionario.motivoDesligamento ?? 'Não informado'} destaque />
+        <InfoDesligado label="Responsável" value={funcionario.desligadoPorNome ?? 'Não informado'} />
+        <InfoDesligado label="E-mail" value={funcionario.email} />
+        <InfoDesligado label="Cargo" value={funcionario.cargoNome ?? 'Não informado'} />
+        <InfoDesligado label="Departamento" value={funcionario.departamentoNome ?? 'Não informado'} />
+        <InfoDesligado label="Gestor anterior" value={funcionario.gestorNome ?? 'Não informado'} />
+        <InfoDesligado label="Admissão" value={formatarDataCurta(funcionario.dataAdmissao)} />
+      </View>
+    </View>
+  );
+}
+
+function InfoDesligado({
+  label,
+  value,
+  destaque = false,
+}: {
+  label: string;
+  value: string;
+  destaque?: boolean;
+}) {
+  return (
+    <View style={[styles.infoCard, destaque && styles.infoCardHighlight]}>
+      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={styles.infoValue}>{value}</Text>
     </View>
   );
 }
@@ -517,6 +654,17 @@ function numeroOuNulo(valor: string): number | null {
   return valor ? Number(valor) : null;
 }
 
+function formatarDataCurta(valor?: string | null): string {
+  if (!valor) return 'Não informado';
+  const data = new Date(valor);
+  if (Number.isNaN(data.getTime())) return 'Não informado';
+  return data.toLocaleDateString('pt-BR');
+}
+
+function isCeo(funcionario: FuncionarioResponse): boolean {
+  return funcionario.cargoNome?.trim().toLocaleLowerCase('pt-BR') === 'ceo';
+}
+
 function rotuloStatus(status: FuncionarioResponse['statusAdmissao']): string {
   if (status === 'PRE_ADMISSAO') return 'Pré-admissão';
   if (status === 'AGUARDANDO_APROVACAO') return 'Aguardando RH';
@@ -593,6 +741,32 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   addButtonText: { color: '#FFF', fontSize: responsiveFontSize(12), fontWeight: '800' },
+  modeTabs: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 18,
+    padding: 5,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  modeTab: {
+    flex: 1,
+    borderRadius: 13,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeTabActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 1,
+  },
+  modeTabText: { color: '#64748B', fontSize: responsiveFontSize(12), fontWeight: '800' },
+  modeTabTextActive: { color: '#2563EB', fontWeight: '900' },
   filters: { gap: 10 },
   filter: { gap: 6 },
   label: { color: '#334155', fontSize: responsiveFontSize(13), fontWeight: '800' },
@@ -610,6 +784,15 @@ const styles = StyleSheet.create({
   chipTextActive: { color: '#FFF' },
   resultCount: { color: '#64748B', fontSize: responsiveFontSize(12), fontWeight: '800' },
   employeeList: { gap: 10 },
+  empty: {
+    color: '#64748B',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 14,
+    fontSize: responsiveFontSize(12),
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   employee: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -664,6 +847,28 @@ const styles = StyleSheet.create({
   employeeStatusWarning: { color: '#B45309', backgroundColor: '#FEF3C7' },
   employeeStatusInfo: { color: '#1D4ED8', backgroundColor: '#EFF6FF' },
   employeeStatusDanger: { color: '#BE123C', backgroundColor: '#FFF1F2' },
+  detailsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  infoCard: {
+    flexGrow: 1,
+    flexBasis: 220,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 18,
+    padding: 14,
+    gap: 5,
+  },
+  infoCardHighlight: {
+    flexBasis: '100%',
+    borderColor: '#FECACA',
+    backgroundColor: '#FFF1F2',
+  },
+  infoLabel: { color: '#64748B', fontSize: responsiveFontSize(11), fontWeight: '800' },
+  infoValue: { color: '#0F172A', fontSize: responsiveFontSize(14), fontWeight: '800', lineHeight: responsiveLineHeight(20) },
   subtabs: {
     flexDirection: 'row',
     flexWrap: 'wrap',

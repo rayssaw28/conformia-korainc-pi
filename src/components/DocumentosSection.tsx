@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  type KeyboardTypeOptions,
   Pressable,
   StyleSheet,
   Text,
@@ -23,7 +24,13 @@ import {
   StatusDocumento,
 } from '@/api/types';
 
-type Arquivo = { uri: string; name: string; type: string };
+type Arquivo = { uri: string; name: string; type: string; file?: File };
+
+const UFS_BRASIL = new Set([
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO',
+  'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
+  'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+]);
 
 export function DocumentosSection({
   funcionarioId,
@@ -113,6 +120,7 @@ export function DocumentosSection({
         uri: asset.uri,
         name: asset.name,
         type: asset.mimeType ?? 'application/octet-stream',
+        file: asset.file,
       });
     }
   }
@@ -130,6 +138,28 @@ export function DocumentosSection({
       setErro('Selecione o anexo.');
       return;
     }
+    const cpfLimpo = somenteDigitos(cpf);
+    const pisLimpo = somenteDigitos(pis);
+    const ufNormalizada = normalizarUf(ctpsUf);
+
+    if (editando.tipo === 'CPF' && cpfLimpo.length !== 11) {
+      setErro('Informe um CPF com 11 dígitos.');
+      return;
+    }
+    if (editando.tipo === 'CARTEIRA_TRABALHO') {
+      if (!ctpsNumero.trim() || !ctpsSerie.trim()) {
+        setErro('Informe número e série da Carteira de Trabalho.');
+        return;
+      }
+      if (!UFS_BRASIL.has(ufNormalizada)) {
+        setErro('Informe uma UF emissora válida com 2 letras. Exemplo: GO.');
+        return;
+      }
+      if (pisLimpo.length !== 11) {
+        setErro('Informe um PIS com 11 dígitos.');
+        return;
+      }
+    }
     setSalvando(true);
     setErro(null);
     try {
@@ -138,11 +168,11 @@ export function DocumentosSection({
           ? '/api/funcionarios/me/documentos-pessoais'
           : `/api/funcionarios/${funcionarioId}/documentos-pessoais`;
         const { data } = await api.put<DocumentosPessoaisResponse>(url, {
-          cpf: somenteDigitos(cpf),
+          cpf: cpfLimpo,
           ctpsNumero: ctpsNumero.trim(),
           ctpsSerie: ctpsSerie.trim(),
-          ctpsUfEmissor: ctpsUf,
-          pis: somenteDigitos(pis),
+          ctpsUfEmissor: ufNormalizada,
+          pis: pisLimpo,
           ctpsDigital,
         });
         setDados(data);
@@ -150,11 +180,15 @@ export function DocumentosSection({
       if (arquivo) {
         const form = new FormData();
         form.append('requisitoId', String(editando.id));
-        form.append('file', arquivo as never);
+        if (arquivo.file) {
+          form.append('file', arquivo.file, arquivo.name);
+        } else {
+          form.append('file', arquivo as never);
+        }
         const url = funcionarioId === meuId
           ? '/api/funcionarios/me/documentos'
           : `/api/funcionarios/${funcionarioId}/documentos`;
-        await api.post(url, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+        await api.post(url, form);
       }
       setEditando(null);
       setArquivo(null);
@@ -205,8 +239,20 @@ export function DocumentosSection({
                   <>
                     <Campo label="Número" value={ctpsNumero} onChangeText={setCtpsNumero} />
                     <Campo label="Série" value={ctpsSerie} onChangeText={setCtpsSerie} />
-                    <Campo label="UF emissor" value={ctpsUf} onChangeText={setCtpsUf} />
-                    <Campo label="PIS" value={pis} onChangeText={setPis} />
+                    <Campo
+                      label="UF emissor"
+                      value={ctpsUf}
+                      onChangeText={(valor) => setCtpsUf(normalizarUf(valor).slice(0, 2))}
+                      autoCapitalize="characters"
+                      maxLength={2}
+                    />
+                    <Campo
+                      label="PIS"
+                      value={pis}
+                      onChangeText={(valor) => setPis(somenteDigitos(valor).slice(0, 11))}
+                      keyboardType="number-pad"
+                      maxLength={14}
+                    />
                     <Pressable style={styles.selector}
                       onPress={() => setCtpsDigital((valor) => !valor)}>
                       <Text style={styles.selectorText}>
@@ -301,13 +347,32 @@ export function DocumentosSection({
   );
 }
 
-function Campo({ label, value, onChangeText }: {
-  label: string; value: string; onChangeText: (valor: string) => void;
+function Campo({
+  label,
+  value,
+  onChangeText,
+  keyboardType,
+  autoCapitalize,
+  maxLength,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (valor: string) => void;
+  keyboardType?: KeyboardTypeOptions;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  maxLength?: number;
 }) {
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput style={styles.input} value={value} onChangeText={onChangeText} />
+      <TextInput
+        style={styles.input}
+        value={value}
+        onChangeText={onChangeText}
+        keyboardType={keyboardType}
+        autoCapitalize={autoCapitalize}
+        maxLength={maxLength}
+      />
     </View>
   );
 }
@@ -327,6 +392,10 @@ function somenteDigitos(valor: string): string {
   return valor.replace(/\D/g, '');
 }
 
+function normalizarUf(valor: string): string {
+  return valor.replace(/[^a-zA-Z]/g, '').toUpperCase();
+}
+
 function formatarCpf(valor: string): string {
   return somenteDigitos(valor).slice(0, 11)
     .replace(/^(\d{3})(\d)/, '$1.$2')
@@ -335,7 +404,14 @@ function formatarCpf(valor: string): string {
 }
 
 function mensagemErro(e: unknown, fallback: string): string {
-  if (isAxiosError(e)) return (e.response?.data as ApiError | undefined)?.message ?? fallback;
+  if (isAxiosError(e)) {
+    const data = e.response?.data as ApiError | undefined;
+    const campos = data?.fields?.map((item) => item.message).filter(Boolean).join(' ');
+    if (e.response?.status === 401) {
+      return 'Sua sessão expirou ou o login não foi reconhecido. Saia e entre novamente antes de enviar documentos.';
+    }
+    return campos || data?.message || fallback;
+  }
   return fallback;
 }
 

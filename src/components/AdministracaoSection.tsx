@@ -49,27 +49,21 @@ export function AdministracaoSection({
   const [url, setUrl] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
-  const departamentoSelecionado = departamentos.find(
-    (departamento) => String(departamento.id) === departamentoId,
-  );
-  const diretoriaSelecionada = departamentoSelecionado?.nome
-    .trim()
-    .toLocaleLowerCase('pt-BR') === 'diretoria';
   const lideresDisponiveis = useMemo(() => {
     if (!departamentoId) return [];
     const termo = buscaLider.trim().toLocaleLowerCase('pt-BR');
     return funcionarios
       .filter((funcionario) => funcionario.perfil !== 'ADMIN')
-      .filter((funcionario) => diretoriaSelecionada
-        ? funcionario.cargoNome?.trim().toLocaleLowerCase('pt-BR') === 'ceo'
-        : funcionario.perfil === 'GESTOR'
-          && String(funcionario.departamentoId) === departamentoId
-          && funcionario.cargoNome?.trim().toLocaleLowerCase('pt-BR') !== 'ceo')
+      .filter((funcionario) => isCeo(funcionario)
+        || (funcionario.perfil === 'GESTOR'
+          && String(funcionario.departamentoId) === departamentoId))
       .filter((funcionario) => !termo
         || funcionario.nome.toLocaleLowerCase('pt-BR').includes(termo)
         || (funcionario.cargoNome ?? '').toLocaleLowerCase('pt-BR').includes(termo))
+      .filter((funcionario, index, lista) =>
+        lista.findIndex((item) => item.id === funcionario.id) === index)
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  }, [buscaLider, departamentoId, diretoriaSelecionada, funcionarios]);
+  }, [buscaLider, departamentoId, funcionarios]);
 
   function abrirCadastro(tipoCadastro: TipoCadastro, item?: CargoResponse | DepartamentoResponse) {
     setTipo(tipoCadastro);
@@ -225,14 +219,6 @@ export function AdministracaoSection({
                       contentContainerStyle={styles.leadersContent}
                       nestedScrollEnabled
                       showsVerticalScrollIndicator>
-                      {diretoriaSelecionada ? (
-                        <Pressable
-                          style={[styles.leader, !liderDiretoId && styles.leaderActive]}
-                          onPress={() => setLiderDiretoId('')}>
-                          <Text style={styles.itemTitle}>Sem líder direto</Text>
-                          <Text style={styles.subtitle}>Cargo raiz do organograma</Text>
-                        </Pressable>
-                      ) : null}
                       {lideresDisponiveis.map((funcionario) => (
                       <Pressable key={funcionario.id}
                         style={[
@@ -248,9 +234,9 @@ export function AdministracaoSection({
                         </Text>
                       </Pressable>
                       ))}
-                      {!lideresDisponiveis.length && !diretoriaSelecionada ? (
+                      {!lideresDisponiveis.length ? (
                         <Text style={styles.subtitle}>
-                          Nenhum gestor cadastrado neste departamento.
+                          Nenhum gestor ou CEO disponível para vincular este cargo.
                         </Text>
                       ) : null}
                     </ScrollView>
@@ -359,6 +345,10 @@ function Rodape({ salvando, onCancelar, onSalvar }: {
 function mensagemErro(e: unknown, fallback: string): string {
   if (isAxiosError(e)) return (e.response?.data as ApiError | undefined)?.message ?? fallback;
   return fallback;
+}
+
+function isCeo(funcionario: FuncionarioResponse): boolean {
+  return funcionario.cargoNome?.trim().toLocaleLowerCase('pt-BR') === 'ceo';
 }
 
 const styles = StyleSheet.create({

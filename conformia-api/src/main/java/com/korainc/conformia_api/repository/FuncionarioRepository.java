@@ -4,6 +4,7 @@ import com.korainc.conformia_api.entity.Funcionario;
 import com.korainc.conformia_api.enums.StatusAdmissao;
 import com.korainc.conformia_api.enums.Perfil;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
@@ -34,4 +35,30 @@ public interface FuncionarioRepository extends JpaRepository<Funcionario, Long> 
             where f.perfil <> com.korainc.conformia_api.enums.Perfil.ADMIN
             """)
     List<Funcionario> findAllParaOrganograma();
+
+    @Query(value = """
+            SELECT *
+            FROM funcionario
+            WHERE ativo = false
+              AND status_admissao = 'DESLIGADO'
+              AND perfil <> 'ADMIN'
+            ORDER BY data_desligamento DESC, nome ASC
+            """, nativeQuery = true)
+    List<Funcionario> findDesligados();
+
+    @Query(value = """
+            SELECT *
+            FROM funcionario
+            WHERE id = :id
+              AND ativo = false
+              AND status_admissao = 'DESLIGADO'
+            """, nativeQuery = true)
+    Optional<Funcionario> findDesligadoById(@Param("id") Long id);
+
+    @Query(value = """
+            SELECT *
+            FROM funcionario
+            WHERE id = :id
+            """, nativeQuery = true)
+    Optional<Funcionario> findByIdIncluindoInativos(@Param("id") Long id);
 }

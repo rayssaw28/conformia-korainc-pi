@@ -22,6 +22,8 @@ class RequisitoDocumentoServiceTest {
 
     @Mock
     private RequisitoDocumentoRepository repository;
+    @Mock
+    private NotificacaoFuncionarioService notificacaoService;
 
     @InjectMocks
     private RequisitoDocumentoService service;

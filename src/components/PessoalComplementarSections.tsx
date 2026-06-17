@@ -140,7 +140,7 @@ export function DadosBancariosSection() {
   return (
     <Card
       titulo="Dados bancários"
-      subtitulo={editando ? 'Edite os dados da conta' : 'Conta para recebimentos'}
+      subtitulo={editando ? 'Edite os dados obrigatórios da conta' : 'Obrigatório para a pré-admissão'}
       editando={editando}
       onEditar={() => setEditando(true)}
     >

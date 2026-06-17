@@ -10,6 +10,8 @@ public interface DocumentoRepository extends JpaRepository<Documento, Long> {
 
     List<Documento> findByFuncionarioId(Long funcionarioId);
 
+    boolean existsByFuncionarioIdAndRequisitoId(Long funcionarioId, Long requisitoId);
+
     boolean existsByFuncionarioIdAndRequisitoIdAndStatus(
             Long funcionarioId,
             Long requisitoId,

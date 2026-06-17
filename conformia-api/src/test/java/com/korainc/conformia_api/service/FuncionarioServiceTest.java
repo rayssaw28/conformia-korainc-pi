@@ -13,6 +13,7 @@ import com.korainc.conformia_api.enums.StatusDocumento;
 import com.korainc.conformia_api.exception.BusinessException;
 import com.korainc.conformia_api.mapper.FuncionarioMapper;
 import com.korainc.conformia_api.repository.CargoRepository;
+import com.korainc.conformia_api.repository.DadosBancariosRepository;
 import com.korainc.conformia_api.repository.DepartamentoRepository;
 import com.korainc.conformia_api.repository.DocumentoRepository;
 import com.korainc.conformia_api.repository.FuncionarioRepository;
@@ -56,6 +57,8 @@ class FuncionarioServiceTest {
     private DocumentoRepository documentoRepository;
     @Mock
     private RequisitoDocumentoRepository requisitoDocumentoRepository;
+    @Mock
+    private DadosBancariosRepository dadosBancariosRepository;
     @Mock
     private HistoricoAlteracaoFuncionarioRepository historicoRepository;
 
@@ -135,7 +138,13 @@ class FuncionarioServiceTest {
                 .telefone("62999990000")
                 .dataNascimento(LocalDate.of(1995, 4, 10))
                 .build();
+        f.setId(1L);
         when(funcionarioRepository.findById(1L)).thenReturn(Optional.of(f));
+        when(dadosBancariosRepository.existsByFuncionarioId(1L)).thenReturn(true);
+        when(requisitoDocumentoRepository.findAll())
+                .thenReturn(List.of(requisito(10L, "CPF"), requisito(11L, "CTPS")));
+        when(documentoRepository.existsByFuncionarioIdAndRequisitoId(1L, 10L)).thenReturn(true);
+        when(documentoRepository.existsByFuncionarioIdAndRequisitoId(1L, 11L)).thenReturn(true);
         lenient().when(funcionarioRepository.save(f)).thenReturn(f);
 
         service.submeterPreAdmissao(1L);

@@ -9,6 +9,7 @@ import com.korainc.conformia_api.dto.FuncionarioResponse;
 import com.korainc.conformia_api.dto.FuncionarioFeedbackResumo;
 import com.korainc.conformia_api.dto.DadosBancariosRequest;
 import com.korainc.conformia_api.dto.DadosBancariosResponse;
+import com.korainc.conformia_api.dto.DesligamentoRequest;
 import com.korainc.conformia_api.dto.FormacaoAcademicaResponse;
 import com.korainc.conformia_api.dto.FormacoesAcademicasRequest;
 import com.korainc.conformia_api.dto.HistoricoAlteracaoFuncionarioResponse;
@@ -63,6 +64,18 @@ public class FuncionarioController {
     @PreAuthorize("hasRole('ADMIN')")
     public List<FuncionarioResponse> pendentes() {
         return service.listarPendentesAprovacao();
+    }
+
+    @GetMapping("/desligados")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<FuncionarioResponse> desligados() {
+        return service.listarDesligados();
+    }
+
+    @GetMapping("/desligados/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public FuncionarioResponse buscarDesligado(@PathVariable Long id) {
+        return service.buscarDesligadoPorId(id);
     }
 
     @GetMapping("/{id}")
@@ -128,9 +141,10 @@ public class FuncionarioController {
     @PreAuthorize("hasRole('ADMIN')")
     public void desligar(
             @PathVariable Long id,
-            @AuthenticationPrincipal AuthenticatedUser usuario
+            @AuthenticationPrincipal AuthenticatedUser usuario,
+            @Valid @RequestBody DesligamentoRequest request
     ) {
-        service.desligar(id, usuario.getId(), usuario.getFuncionario().getNome());
+        service.desligar(id, request.motivo(), usuario.getId(), usuario.getFuncionario().getNome());
     }
 
     @PutMapping("/{id}/senha")
@@ -155,6 +169,15 @@ public class FuncionarioController {
             @Valid @RequestBody AlteracaoSenhaRequest request
     ) {
         service.alterarMinhaSenha(usuario.getId(), request);
+    }
+
+    @PutMapping("/me/senha-temporaria")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void trocarSenhaTemporaria(
+            @AuthenticationPrincipal AuthenticatedUser usuario,
+            @Valid @RequestBody RedefinicaoSenhaRequest request
+    ) {
+        service.trocarSenhaTemporaria(usuario.getId(), request);
     }
 
     @PutMapping("/me")

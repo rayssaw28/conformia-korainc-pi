@@ -111,7 +111,7 @@ public class HoleriteService {
 
     @Transactional(readOnly = true)
     public List<DemonstrativoHoleriteResponse> listarDemonstrativosDoFuncionario(Long funcionarioId) {
-        Funcionario funcionario = buscarFuncionario(funcionarioId);
+        Funcionario funcionario = buscarFuncionarioIncluindoInativos(funcionarioId);
         List<Holerite> holerites = repository.findByFuncionarioIdOrderByAnoDescMesDesc(funcionarioId);
         if (holerites.isEmpty()) {
             YearMonth competencia = YearMonth.now().minusMonths(1);
@@ -229,6 +229,15 @@ public class HoleriteService {
 
     private Funcionario buscarFuncionario(Long id) {
         Funcionario funcionario = funcionarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Funcionário não encontrado: id " + id));
+        if (funcionario.getPerfil() == Perfil.ADMIN) {
+            throw new BusinessException("A conta administrativa não pode receber holerites.");
+        }
+        return funcionario;
+    }
+
+    private Funcionario buscarFuncionarioIncluindoInativos(Long id) {
+        Funcionario funcionario = funcionarioRepository.findByIdIncluindoInativos(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Funcionário não encontrado: id " + id));
         if (funcionario.getPerfil() == Perfil.ADMIN) {
             throw new BusinessException("A conta administrativa não pode receber holerites.");

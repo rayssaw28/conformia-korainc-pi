@@ -68,6 +68,7 @@ export interface LoginResponse {
   token: string;
   tipo: string;
   expiraEmMs: number;
+  trocaSenhaObrigatoria: boolean;
   funcionario: FuncionarioResumo;
 }
 
@@ -81,6 +82,10 @@ export interface FuncionarioResponse {
   telefone: string | null;
   dataNascimento: string | null;
   dataAdmissao: string | null;
+  dataDesligamento: string | null;
+  motivoDesligamento: string | null;
+  desligadoPorId: number | null;
+  desligadoPorNome: string | null;
   nacionalidades: string[];
   ufNatal: UfBrasil | null;
   cidadeNatal: string | null;
@@ -163,6 +168,14 @@ export interface RequisitoDocumentoResponse {
   titulo: string;
   tipo: TipoDocumento;
   descricao: string | null;
+}
+
+export interface NotificacaoFuncionarioResponse {
+  id: number;
+  titulo: string;
+  descricao: string;
+  aba: string;
+  criadoEm: string;
 }
 
 export interface DocumentosPessoaisResponse {

@@ -31,6 +31,7 @@ public class AuthService {
                 token,
                 "Bearer",
                 jwtService.getExpirationMs(),
+                principal.getFuncionario().isSenhaTemporaria(),
                 funcionarioMapper.toResumo(principal.getFuncionario())
         );
     }

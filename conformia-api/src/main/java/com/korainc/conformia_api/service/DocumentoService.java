@@ -77,7 +77,7 @@ public class DocumentoService {
 
     @Transactional(readOnly = true)
     public DocumentosPessoaisResponse buscarDadosPessoais(Long funcionarioId) {
-        return toDocumentosPessoaisResponse(buscarFuncionario(funcionarioId));
+        return toDocumentosPessoaisResponse(buscarFuncionarioIncluindoInativos(funcionarioId));
     }
 
     @Transactional
@@ -148,6 +148,12 @@ public class DocumentoService {
 
     private Funcionario buscarFuncionario(Long id) {
         return funcionarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Funcionário não encontrado: id " + id));
+    }
+
+    private Funcionario buscarFuncionarioIncluindoInativos(Long id) {
+        return funcionarioRepository.findByIdIncluindoInativos(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Funcionário não encontrado: id " + id));
     }

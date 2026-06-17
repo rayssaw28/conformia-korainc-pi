@@ -46,11 +46,9 @@ type FormularioPessoal = {
 export function PessoalSection({
   me,
   onAtualizado,
-  onSubmeter,
 }: {
   me: FuncionarioResponse;
   onAtualizado: (dados: FuncionarioResponse) => void;
-  onSubmeter: () => void;
 }) {
   const [editando, setEditando] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -243,11 +241,6 @@ export function PessoalSection({
             value={formatarDataBr(me.dataNascimento) || 'Não informado'}
             obrigatorio
           />
-          {me.statusAdmissao === 'PRE_ADMISSAO' ? (
-            <Pressable style={styles.submitButton} onPress={onSubmeter}>
-              <Text style={styles.saveText}>Submeter pré-admissão</Text>
-            </Pressable>
-          ) : null}
         </View>
       )}
     </View>
@@ -709,14 +702,6 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     alignItems: 'center',
     backgroundColor: '#2563EB',
-  },
-  submitButton: {
-    marginTop: 14,
-    borderRadius: 16,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    alignItems: 'center',
-    backgroundColor: '#334155',
   },
   saveText: { color: '#FFFFFF', fontSize: responsiveFontSize(13), fontWeight: '800' },
   cancelButton: {

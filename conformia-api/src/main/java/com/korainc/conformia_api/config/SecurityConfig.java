@@ -59,9 +59,11 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/funcionarios/me").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/funcionarios/me/senha").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/funcionarios/me/senha-temporaria").authenticated()
                         .requestMatchers("/api/funcionarios/me", "/api/funcionarios/me/**")
                         .hasAnyRole("GESTOR", "FUNCIONARIO")
                         .anyRequest().authenticated())

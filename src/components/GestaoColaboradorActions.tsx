@@ -41,7 +41,7 @@ export function GestaoColaboradorActions({
     id: number,
     request: { perfil: Perfil; departamentoId: number | null; cargoId: number | null; gestorId: number | null },
   ) => Promise<void>;
-  onDesligar: (id: number) => Promise<void>;
+  onDesligar: (id: number, motivo: string) => Promise<void>;
   onRedefinirSenha: (id: number, senha: string) => Promise<void>;
 }) {
   const [modal, setModal] = useState<'vinculo' | 'revisao' | 'senha' | 'desligar' | null>(null);
@@ -50,6 +50,7 @@ export function GestaoColaboradorActions({
   const [cargoId, setCargoId] = useState(String(funcionario.cargoId ?? ''));
   const [gestorId, setGestorId] = useState(String(funcionario.gestorId ?? ''));
   const [motivo, setMotivo] = useState('');
+  const [motivoDesligamento, setMotivoDesligamento] = useState('');
   const [senha, setSenha] = useState('');
   const cargosDisponiveis = useMemo(
     () => cargos.filter((item) => String(item.departamentoId) === departamentoId),
@@ -160,8 +161,18 @@ export function GestaoColaboradorActions({
         <View style={styles.overlay}><View style={styles.modal}>
           <Text style={styles.modalTitle}>Desligar {funcionario.nome}?</Text>
           <Text style={styles.subtitle}>O acesso será encerrado e o histórico será preservado.</Text>
+          <TextInput
+            style={[styles.input, styles.textarea]}
+            value={motivoDesligamento}
+            onChangeText={setMotivoDesligamento}
+            multiline
+            maxLength={255}
+            placeholder="Informe o motivo do desligamento"
+          />
           <Rodape danger onCancelar={() => setModal(null)} onConfirmar={async () => {
-            await onDesligar(funcionario.id);
+            if (!motivoDesligamento.trim()) return;
+            await onDesligar(funcionario.id, motivoDesligamento.trim());
+            setMotivoDesligamento('');
             setModal(null);
           }} label="Confirmar desligamento" />
         </View></View>
